@@ -1,13 +1,20 @@
 import { query } from '@/lib/db';
+import { verifyToken, unauthorizedResponse } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
 // Todo completed állapotának váltása (PATCH kérés)
 export async function PATCH(request, { params }) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { id } = await params;
     
-    // Ellenőrizzük, hogy létezik-e a todo
-    const todos = await query('SELECT completed FROM todos WHERE id = ?', [id]);
+    // Ellenőrizzük, hogy létezik-e a todo és az aktuális felhasználóé
+    const todos = await query('SELECT completed FROM todos WHERE id = ? AND user_id = ?', [id, userId]);
     if (todos.length === 0) {
       return NextResponse.json({ error: 'A todo nem található' }, { status: 404 });
     }
@@ -16,7 +23,7 @@ export async function PATCH(request, { params }) {
     const newStatus = todos[0].completed ? 0 : 1;
     
     // Frissítés
-    await query('UPDATE todos SET completed = ? WHERE id = ?', [newStatus, id]);
+    await query('UPDATE todos SET completed = ? WHERE id = ? AND user_id = ?', [newStatus, id, userId]);
     
     // Frissített adatok lekérése
     const updated = await query(`

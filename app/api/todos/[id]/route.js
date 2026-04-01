@@ -1,17 +1,24 @@
 import { query } from '@/lib/db';
+import { verifyToken, unauthorizedResponse } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
 // Egy todo lekérése ID alapján
 export async function GET(request, { params }) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { id } = await params;
     
     const todos = await query(`
       SELECT todos.*, categories.name as category_name, categories.color as category_color 
       FROM todos 
       LEFT JOIN categories ON todos.category_id = categories.id 
-      WHERE todos.id = ?
-    `, [id]);
+      WHERE todos.id = ? AND todos.user_id = ?
+    `, [id, userId]);
     
     if (todos.length === 0) {
       return NextResponse.json({ error: 'A todo nem található' }, { status: 404 });
@@ -26,12 +33,18 @@ export async function GET(request, { params }) {
 // Todo módosítása
 export async function PUT(request, { params }) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { id } = await params;
     const body = await request.json();
     const { title, description, priority, completed, category_id } = body;
     
     // Először lekérdezzük a jelenlegi adatokat
-    const todos = await query('SELECT * FROM todos WHERE id = ?', [id]);
+    const todos = await query('SELECT * FROM todos WHERE id = ? AND user_id = ?', [id, userId]);
     if (todos.length === 0) {
       return NextResponse.json({ error: 'A todo nem található' }, { status: 404 });
     }
@@ -44,14 +57,15 @@ export async function PUT(request, { params }) {
         priority = ?, 
         completed = ?,
         category_id = ?
-      WHERE id = ?`,
+      WHERE id = ? AND user_id = ?`,
       [
         title || todos[0].title, 
         description !== undefined ? description : todos[0].description, 
         priority || todos[0].priority, 
         completed !== undefined ? (completed ? 1 : 0) : todos[0].completed,
         category_id !== undefined ? category_id : todos[0].category_id,
-        id
+        id,
+        userId
       ]
     );
     
@@ -72,16 +86,22 @@ export async function PUT(request, { params }) {
 // Todo törlése
 export async function DELETE(request, { params }) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { id } = await params;
     
-    // Ellenőrizzük, hogy létezik-e
-    const todos = await query('SELECT * FROM todos WHERE id = ?', [id]);
+    // Ellenőrizzük, hogy létezik-e és az aktuális felhasználóé
+    const todos = await query('SELECT * FROM todos WHERE id = ? AND user_id = ?', [id, userId]);
     if (todos.length === 0) {
       return NextResponse.json({ error: 'A todo nem található' }, { status: 404 });
     }
     
     // Törlés
-    await query('DELETE FROM todos WHERE id = ?', [id]);
+    await query('DELETE FROM todos WHERE id = ? AND user_id = ?', [id, userId]);
     
     return NextResponse.json({ 
       message: 'Todo sikeresen törölve',

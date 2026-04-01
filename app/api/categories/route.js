@@ -1,17 +1,24 @@
 import { query } from '@/lib/db';
+import { verifyToken, unauthorizedResponse } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
 // Összes kategória lekérése (szűrhető típusra)
 export async function GET(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
     
-    let sql = 'SELECT * FROM categories';
-    let params = [];
+    let sql = 'SELECT * FROM categories WHERE user_id = ?';
+    let params = [userId];
     
     if (type && (type === 'task' || type === 'todo' || type === 'both')) {
-      sql += ' WHERE type = ? OR type = "both"';
+      sql += ' AND (type = ? OR type = "both")';
       params.push(type);
     }
     
@@ -27,6 +34,12 @@ export async function GET(request) {
 // Új kategória létrehozása
 export async function POST(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const body = await request.json();
     const { name, color, type } = body;
     
@@ -35,8 +48,8 @@ export async function POST(request) {
     }
     
     const result = await query(
-      'INSERT INTO categories (name, color, type) VALUES (?, ?, ?)',
-      [name, color || '#808080', type || 'both']
+      'INSERT INTO categories (user_id, name, color, type) VALUES (?, ?, ?, ?)',
+      [userId, name, color || '#808080', type || 'both']
     );
     
     const newCategory = await query('SELECT * FROM categories WHERE id = ?', [result.insertId]);

@@ -1,8 +1,16 @@
 import { query } from '@/lib/db';
+import { verifyToken, unauthorizedResponse } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
-export async function GET() {
+export async function GET(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
+
     // Task statisztikák
     const taskStats = await query(`
       SELECT 
@@ -13,7 +21,8 @@ export async function GET() {
         SUM(CASE WHEN due_date = DATE_ADD(CURDATE(), INTERVAL 1 DAY) THEN 1 ELSE 0 END) as tomorrow,
         SUM(CASE WHEN due_date < CURDATE() AND completed = 0 THEN 1 ELSE 0 END) as overdue
       FROM tasks
-    `);
+      WHERE user_id = ?
+    `, [userId]);
     
     // Todo statisztikák
     const todoStats = await query(`
@@ -22,16 +31,17 @@ export async function GET() {
         SUM(CASE WHEN completed = 1 THEN 1 ELSE 0 END) as completed,
         SUM(CASE WHEN completed = 0 THEN 1 ELSE 0 END) as active
       FROM todos
-    `);
+      WHERE user_id = ?
+    `, [userId]);
     
     // Priority szerinti bontás (tasks)
     const tasksByPriority = await query(`
       SELECT priority, COUNT(*) as count
       FROM tasks
-      WHERE completed = 0
+      WHERE user_id = ? AND completed = 0
       GROUP BY priority
       ORDER BY priority DESC
-    `);
+    `, [userId]);
     
     return NextResponse.json({
       tasks: taskStats[0],

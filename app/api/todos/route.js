@@ -1,8 +1,15 @@
 import { query } from '@/lib/db';
+import { verifyToken, unauthorizedResponse } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
 export async function GET(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { searchParams } = new URL(request.url);
     const completed = searchParams.get('completed');
     const category = searchParams.get('category');
@@ -12,9 +19,9 @@ export async function GET(request) {
       SELECT todos.*, categories.name as category_name, categories.color as category_color 
       FROM todos 
       LEFT JOIN categories ON todos.category_id = categories.id
-      WHERE 1=1
+      WHERE todos.user_id = ?
     `;
-    let params = [];
+    let params = [userId];
     
     if (completed !== null) {
       sql += ' AND todos.completed = ?';
@@ -42,6 +49,12 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const body = await request.json();
     const { title, description, priority, category_id } = body;
     
@@ -50,8 +63,8 @@ export async function POST(request) {
     }
     
     const result = await query(
-      'INSERT INTO todos (title, description, priority, category_id) VALUES (?, ?, ?, ?)',
-      [title, description || null, priority || 2, category_id || null]
+      'INSERT INTO todos (user_id, title, description, priority, category_id) VALUES (?, ?, ?, ?, ?)',
+      [userId, title, description || null, priority || 2, category_id || null]
     );
     
     const newTodo = await query(`

@@ -1,9 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-
+import { useRouter } from 'next/navigation';
+import Image from 'next/image';
+import MiniCalendar from './components/MiniCalendar';
+import './styles/styles.css';
 export default function Home() {
-  // State-ek
+  const router = useRouter();
+  const [user, setUser] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [todos, setTodos] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -37,19 +41,45 @@ export default function Home() {
 
   // Adatok betöltése
   useEffect(() => {
+    // Auth ellenőrzés
+    const token = localStorage.getItem('token');
+    if (!token) {
+      router.push('/auth/login');
+      return;
+    }
+
+    // Felhasználó adatok betöltése
+    const username = localStorage.getItem('username');
+    const email = localStorage.getItem('email');
+    setUser({ username, email });
+
     fetchAllData();
   }, []);
 
   async function fetchAllData() {
     setLoading(true);
     try {
+      const token = localStorage.getItem('token');
+      const headers = {
+        'Authorization': `Bearer ${token}`
+      };
+
       const [tasksRes, todosRes, categoriesRes, statsRes] = await Promise.all([
-        fetch('/api/tasks'),
-        fetch('/api/todos'),
-        fetch('/api/categories'),
-        fetch('/api/stats')
+        fetch('/api/tasks', { headers }),
+        fetch('/api/todos', { headers }),
+        fetch('/api/categories', { headers }),
+        fetch('/api/stats', { headers })
       ]);
       
+      // Auth hiba kezelése
+      if (tasksRes.status === 401 || todosRes.status === 401 || categoriesRes.status === 401 || statsRes.status === 401) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('username');
+        localStorage.removeItem('email');
+        router.push('/auth/login');
+        return;
+      }
+
       const tasksData = await tasksRes.json();
       const todosData = await todosRes.json();
       const categoriesData = await categoriesRes.json();
@@ -70,7 +100,13 @@ export default function Home() {
   // Task állapot váltás
   async function toggleTask(id) {
     try {
-      const res = await fetch(`/api/tasks/${id}/toggle`, { method: 'PATCH' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/tasks/${id}/toggle`, { 
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
       if (res.ok) fetchAllData();
     } catch (error) {
       console.error('Hiba:', error);
@@ -80,7 +116,13 @@ export default function Home() {
   // Todo állapot váltás
   async function toggleTodo(id) {
     try {
-      const res = await fetch(`/api/todos/${id}/toggle`, { method: 'PATCH' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/todos/${id}/toggle`, { 
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
       if (res.ok) fetchAllData();
     } catch (error) {
       console.error('Hiba:', error);
@@ -91,7 +133,13 @@ export default function Home() {
   async function deleteTask(id) {
     if (!confirm('Biztosan törlöd?')) return;
     try {
-      const res = await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/tasks/${id}`, { 
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
       if (res.ok) fetchAllData();
     } catch (error) {
       console.error('Hiba:', error);
@@ -102,7 +150,13 @@ export default function Home() {
   async function deleteTodo(id) {
     if (!confirm('Biztosan törlöd?')) return;
     try {
-      const res = await fetch(`/api/todos/${id}`, { method: 'DELETE' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/todos/${id}`, { 
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
       if (res.ok) fetchAllData();
     } catch (error) {
       console.error('Hiba:', error);
@@ -135,9 +189,13 @@ export default function Home() {
         };
     
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify(body)
       });
       
@@ -155,6 +213,26 @@ export default function Home() {
       }
     } catch (error) {
       console.error('Hiba:', error);
+    }
+  }
+
+  // Logout függvény
+  async function handleLogout() {
+    try {
+      const token = localStorage.getItem('token');
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+    } catch (error) {
+      console.error('Logout hiba:', error);
+    } finally {
+      localStorage.removeItem('token');
+      localStorage.removeItem('username');
+      localStorage.removeItem('email');
+      router.push('/auth/login');
     }
   }
 
@@ -195,149 +273,284 @@ export default function Home() {
 
   if (loading) {
     return (
-      <div>
-        <p>Betöltés...</p>
+      <div style={{
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        height: '100vh',
+        backgroundColor: 'rgb(8, 8, 8)',
+        flexDirection: 'column',
+        gap: '24px'
+      }}>
+        <div className="loading-spinner"></div>
+        <div style={{ fontSize: '18px', color: '#6f0000', fontWeight: '500' }}>
+          Betöltés<span className="loading-dots"></span>
+        </div>
       </div>
     );
   }
 
   return (
-    <div>
-      {/* Fejléc */}
-      <div>
-        <h1>📅 Határidőnapló</h1>
-        
-        {stats && (
-          <div>
-            <div>
-              <span>{stats.tasks.active}</span>
-              <span>aktív feladat</span>
-            </div>
-            <div>
-              <span>{stats.todos.active}</span>
-              <span>aktív teendő</span>
-            </div>
-            {stats.tasks.overdue > 0 && (
-              <div>
-                <span>{stats.tasks.overdue}</span>
-                <span>lejárt</span>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      
+      {/* ═══════════════════════════════════════════════════════════
+          HEADER (Fent, horizontális) 
+          ═══════════════════════════════════════════════════════════ */}
+      <header style={{ 
+        backgroundColor: 'rgb(24, 24, 27)', 
+        padding: '16px', 
+        opacity: 0.95,
+        borderBottom: '1px solid rgba(255,255,255,0.1)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
+          {/* Fejléc kép + statisztika */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1 }}>
+            <Image 
+              src="/images/gf_journal.png" 
+              alt="Fejléc kép"
+              width={200}
+              height={80}
+              style={{ width: 'auto', height: 'auto' }}
+            />
+            {stats && (
+              <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+                <div style={{ backgroundColor: '#3b82f6', color: 'white', padding: '8px 12px', borderRadius: '4px', fontSize: '14px', fontWeight: 'bold' }}>
+                  {stats.tasks.active} aktív feladat
+                </div>
+                <div style={{ backgroundColor: '#10b981', color: 'white', padding: '8px 12px', borderRadius: '4px', fontSize: '14px', fontWeight: 'bold' }}>
+                  {stats.todos.active} aktív teendő
+                </div>
+                {stats.tasks.overdue > 0 && (
+                  <div style={{ backgroundColor: '#ef4444', color: 'white', padding: '8px 12px', borderRadius: '4px', fontSize: '14px', fontWeight: 'bold' }}>
+                    {stats.tasks.overdue} lejárt
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Navigáció */}
-      <div>
-        <button onClick={() => setActiveTab('tasks')}>
-          ⏰ Feladatok ({filteredTasks.length})
-        </button>
-        <button onClick={() => setActiveTab('todos')}>
-          ✅ Teendők ({filteredTodos.length})
-        </button>
-        <button onClick={() => setActiveTab('add')}>
-          ➕ Új hozzáadása
-        </button>
-        <button onClick={fetchAllData}>
-          🔄 Frissítés
-        </button>
-      </div>
-
-      {/* Tasks nézet */}
-      {activeTab === 'tasks' && (
-        <div>
-          {/* Task szűrők */}
-          <div>
-            <select 
-              value={filter.tasks.completed}
-              onChange={(e) => setFilter({
-                ...filter, 
-                tasks: {...filter.tasks, completed: e.target.value}
-              })}
-            >
-              <option value="all">Minden állapot</option>
-              <option value="active">Aktív</option>
-              <option value="completed">Kész</option>
-            </select>
-            
-            <select 
-              value={filter.tasks.category}
-              onChange={(e) => setFilter({
-                ...filter, 
-                tasks: {...filter.tasks, category: e.target.value}
-              })}
-            >
-              <option value="all">Minden kategória</option>
-              {categories.filter(c => c.type === 'both' || c.type === 'task').map(cat => (
-                <option key={cat.id} value={cat.id}>{cat.name}</option>
-              ))}
-            </select>
-            
-            <select 
-              value={filter.tasks.priority}
-              onChange={(e) => setFilter({
-                ...filter, 
-                tasks: {...filter.tasks, priority: e.target.value}
-              })}
-            >
-              <option value="all">Minden prioritás</option>
-              <option value="3">Magas</option>
-              <option value="2">Közepes</option>
-              <option value="1">Alacsony</option>
-            </select>
-          </div>
-
-          {/* Task lista */}
-          {filteredTasks.length === 0 ? (
-            <p>Nincs megjeleníthető feladat</p>
-          ) : (
-            <ul>
-              {filteredTasks.map(task => (
-                <li key={task.id}>
-                  <div>
-                    <input 
-                      type="checkbox"
-                      checked={task.completed}
-                      onChange={() => toggleTask(task.id)}
-                    />
-                    <span style={{textDecoration: task.completed ? 'line-through' : 'none'}}>
-                      {task.title}
-                    </span>
-                    <button onClick={() => deleteTask(task.id)}>
-                      🗑️ Törlés
-                    </button>
-                  </div>
-                  
-                  {task.description && (
-                    <p>{task.description}</p>
-                  )}
-                  
-                  <div>
-                    {task.category_name && (
-                      <span>[{task.category_name}]</span>
-                    )}
-                    
-                    <span>Prioritás: {getPriorityText(task.priority)}</span>
-                    
-                    {task.due_date && (
-                      <span>
-                        Határidő: {formatDate(task.due_date)}
-                        {new Date(task.due_date) < new Date() && !task.completed && ' (LEJÁRT!)'}
-                      </span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+          {/* Felhasználó info és logout */}
+          {user && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span style={{ color: '#b3b3b3', fontSize: '14px' }}>
+                👤 {user.username}
+              </span>
+              <button 
+                onClick={handleLogout}
+                style={{
+                  padding: '8px 16px',
+                  backgroundColor: '#ef4444',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: '500'
+                }}
+              >
+                🚪 Kijelentkezés
+              </button>
+            </div>
           )}
         </div>
-      )}
+      </header>
 
-      {/* Todos nézet */}
-      {activeTab === 'todos' && (
-        <div>
-          {/* Todo szűrők */}
+      {/* ═══════════════════════════════════════════════════════════
+          FŐSÁVOK (Oldalsáv + Tartalom)
+          ═══════════════════════════════════════════════════════════ */}
+      <div className="layout-container" style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        
+        {/* ───────────────────────────────────────────────────────
+            BAL OLDALSÁV (1/8 - Navigáció & Naptár)
+            ─────────────────────────────────────────────────────── */}
+        <aside style={{
+          width: '12.5%',
+          backgroundColor: 'rgb(39, 39, 42)',
+          borderRight: '1px solid rgba(255,255,255,0.1)',
+          padding: '16px',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px'
+        }}>
+          {/* Navigáció gombok */}
+          <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <button 
+              onClick={() => setActiveTab('tasks')}
+              style={{
+                padding: '10px 12px',
+                backgroundColor: activeTab === 'tasks' ? '#3b82f6' : 'rgb(63, 63, 70)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: '500',
+                transition: 'all 0.2s'
+              }}
+            >
+              ⏰ Feladatok ({filteredTasks.length})
+            </button>
+            <button 
+              onClick={() => setActiveTab('todos')}
+              style={{
+                padding: '10px 12px',
+                backgroundColor: activeTab === 'todos' ? '#10b981' : 'rgb(63, 63, 70)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: '500',
+                transition: 'all 0.2s'
+              }}
+            >
+              ✅ Teendők ({filteredTodos.length})
+            </button>
+            <button 
+              onClick={() => setActiveTab('add')}
+              style={{
+                padding: '10px 12px',
+                backgroundColor: activeTab === 'add' ? '#f59e0b' : 'rgb(63, 63, 70)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: '500',
+                transition: 'all 0.2s'
+              }}
+            >
+              ➕ Új hozzáadása
+            </button>
+            <button 
+              onClick={fetchAllData}
+              style={{
+                padding: '10px 12px',
+                backgroundColor: 'rgb(63, 63, 70)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: '500',
+                transition: 'all 0.2s'
+              }}
+            >
+              🔄 Frissítés
+            </button>
+          {/* Naptár */}
           <div>
+            <MiniCalendar />
+          </div>
+          </nav>
+        </aside>
+
+        {/* ───────────────────────────────────────────────────────
+            FŐ TARTALOM (7/8 - Tasks/Todos/Add)
+            ─────────────────────────────────────────────────────── */}
+        <main style={{
+          flex: 1,
+          padding: '24px',
+          overflowY: 'auto',
+          color: '#b3b3b3'
+        }}>
+
+          {/* Tasks nézet */}
+          {activeTab === 'tasks' && (
+            <div>
+              {/* Task szűrők */}
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+                <select 
+                  value={filter.tasks.completed}
+                  onChange={(e) => setFilter({
+                    ...filter, 
+                    tasks: {...filter.tasks, completed: e.target.value}
+                  })}
+                >
+                  <option value="all">Minden állapot</option>
+                  <option value="active">Aktív</option>
+                  <option value="completed">Kész</option>
+                </select>
+                
+                <select 
+                  value={filter.tasks.category}
+                  onChange={(e) => setFilter({
+                    ...filter, 
+                    tasks: {...filter.tasks, category: e.target.value}
+                  })}
+                >
+                  <option value="all">Minden kategória</option>
+                  {categories.filter(c => c.type === 'both' || c.type === 'task').map(cat => (
+                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  ))}
+                </select>
+                
+                <select 
+                  value={filter.tasks.priority}
+                  onChange={(e) => setFilter({
+                    ...filter, 
+                    tasks: {...filter.tasks, priority: e.target.value}
+                  })}
+                >
+                  <option value="all">Minden prioritás</option>
+                  <option value="3">Magas</option>
+                  <option value="2">Közepes</option>
+                  <option value="1">Alacsony</option>
+                </select>
+              </div>
+
+              {/* Task lista */}
+              {filteredTasks.length === 0 ? (
+                <p>Nincs megjeleníthető feladat</p>
+              ) : (
+                <ul style={{ listStyle: 'none', padding: 0 }}>
+                  {filteredTasks.map(task => (
+                    <li key={task.id} style={{ marginBottom: '12px', padding: '12px', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '4px' }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                        <input 
+                          type="checkbox"
+                          checked={task.completed}
+                          onChange={() => toggleTask(task.id)}
+                        />
+                        <span style={{textDecoration: task.completed ? 'line-through' : 'none', flex: 1}}>
+                          {task.title}
+                        </span>
+                        <button onClick={() => deleteTask(task.id)} style={{ padding: '4px 8px', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '3px', cursor: 'pointer' }}>
+                          🗑️ Törlés
+                        </button>
+                      </div>
+                      
+                      {task.description && (
+                        <p style={{ margin: '0 0 8px 0', fontSize: '13px', color: '#a1a1a1' }}>{task.description}</p>
+                      )}
+                      
+                      <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: '#7a7a7a' }}>
+                        {task.category_name && (
+                          <span>[{task.category_name}]</span>
+                        )}
+                        
+                        <span>Prioritás: {getPriorityText(task.priority)}</span>
+                        
+                        {task.due_date && (
+                          <span>
+                            Határidő: {formatDate(task.due_date)}
+                            {new Date(task.due_date) < new Date() && !task.completed && ' (LEJÁRT!)'}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Todos nézet */}
+          {activeTab === 'todos' && (
+            <div>
+              {/* Todo szűrők */}
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
             <select 
               value={filter.todos.completed}
               onChange={(e) => setFilter({
@@ -417,8 +630,8 @@ export default function Home() {
 
       {/* Új hozzáadása nézet */}
       {activeTab === 'add' && (
-        <div>
-          <h2>Új {newItem.type === 'task' ? 'feladat' : 'teendő'}</h2>
+        <div class="bg-mauve-700 opacity-75 min-h-full items-center justify-center p-8 rounded-lg">
+          <h1 class="font-sans text-5xl">Új {newItem.type === 'task' ? 'feladat' : 'teendő'}</h1>
           
           <form onSubmit={handleSubmit}>
             {/* Típus választó */}
@@ -448,8 +661,12 @@ export default function Home() {
 
             {/* Cím */}
             <div>
-              <label>Cím *</label>
+              <hr class="my-2 border-gray-600" />
+              <label>Cím</label>
+              <br/>
+               
               <input
+                class="w-3/4 rounded-md border border-gray-300 bg-mauve-900 text-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 type="text"
                 value={newItem.title}
                 onChange={(e) => setNewItem({...newItem, title: e.target.value})}
@@ -457,11 +674,13 @@ export default function Home() {
                 required
               />
             </div>
-
+            <hr class="my-2 border-gray-600" />
             {/* Leírás */}
             <div>
               <label>Leírás (opcionális)</label>
+              <br/>
               <textarea
+              class="w-3/4 h-50 rounded-md border border-gray-300 bg-mauve-900 text-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 value={newItem.description}
                 onChange={(e) => setNewItem({...newItem, description: e.target.value})}
                 placeholder="Részletek..."
@@ -471,10 +690,10 @@ export default function Home() {
 
             {/* Határidő (csak tasknál) */}
             {newItem.type === 'task' && (
-              <div>
+              <div class="w-3/4 bg-gray-800 p-4 rounded-md">
                 <label>Határidő (opcionális)</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   value={newItem.due_date}
                   onChange={(e) => setNewItem({...newItem, due_date: e.target.value})}
                 />
@@ -482,7 +701,7 @@ export default function Home() {
             )}
 
             {/* Prioritás */}
-            <div>
+            <div class="w-3/4 bg-gray-800 p-4 rounded-md">
               <label>Prioritás</label>
               <select
                 value={newItem.priority}
@@ -495,7 +714,7 @@ export default function Home() {
             </div>
 
             {/* Kategória */}
-            <div>
+            <div class="w-3/4 bg-gray-800 p-4 rounded-md">
               <label>Kategória (opcionális)</label>
               <select
                 value={newItem.category_id}
@@ -514,16 +733,18 @@ export default function Home() {
 
             {/* Gombok */}
             <div>
-              <button type="button" onClick={() => setActiveTab('tasks')}>
+              <button type="button" onClick={() => setActiveTab('tasks')} style={{ padding: '8px 16px', backgroundColor: '#6b7280', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
                 Mégse
               </button>
-              <button type="submit">
+              <button type="submit" style={{ padding: '8px 16px', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
                 Mentés
               </button>
             </div>
           </form>
-        </div>
-      )}
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

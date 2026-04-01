@@ -1,9 +1,16 @@
 import { query } from '@/lib/db';
+import { verifyToken, unauthorizedResponse } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
 // Összes task lekérése (szűréssel)
 export async function GET(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const { searchParams } = new URL(request.url);
     const completed = searchParams.get('completed');
     const category = searchParams.get('category');
@@ -13,9 +20,9 @@ export async function GET(request) {
       SELECT tasks.*, categories.name as category_name, categories.color as category_color 
       FROM tasks 
       LEFT JOIN categories ON tasks.category_id = categories.id
-      WHERE 1=1
+      WHERE tasks.user_id = ?
     `;
-    let params = [];
+    let params = [userId];
     
     if (completed !== null) {
       sql += ' AND tasks.completed = ?';
@@ -44,6 +51,12 @@ export async function GET(request) {
 // Új task létrehozása
 export async function POST(request) {
   try {
+    const payload = verifyToken(request);
+    if (!payload) {
+      return unauthorizedResponse();
+    }
+
+    const userId = payload.userId;
     const body = await request.json();
     const { title, description, due_date, priority, category_id } = body;
     
@@ -52,8 +65,8 @@ export async function POST(request) {
     }
     
     const result = await query(
-      'INSERT INTO tasks (title, description, due_date, priority, category_id) VALUES (?, ?, ?, ?, ?)',
-      [title, description || null, due_date || null, priority || 2, category_id || null]
+      'INSERT INTO tasks (user_id, title, description, due_date, priority, category_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, title, description || null, due_date || null, priority || 2, category_id || null]
     );
     
     const newTask = await query(`
